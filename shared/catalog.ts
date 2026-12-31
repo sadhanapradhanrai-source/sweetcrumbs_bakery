@@ -128,6 +128,17 @@ export interface SiteNotice {
   updatedAt: string;
 }
 
+export interface OrderNotificationSummary {
+  orderId: string;
+  status: OrderStatus;
+  createdAt: string;
+  itemCount: number;
+  total: number;
+  paymentMethod: PaymentMethod;
+  paymentStatus: 'verified' | 'pay_on_delivery';
+  customerFirstName: string;
+}
+
 export const FREE_DELIVERY_THRESHOLD = 799;
 export const STANDARD_DELIVERY_FEE = 49;
 export const GST_RATE = 0.05;

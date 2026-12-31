@@ -1,4 +1,4 @@
-import { Menu, ShoppingBag, X } from 'lucide-react';
+import { Bell, Menu, ShoppingBag, X } from 'lucide-react';
 import { useState } from 'react';
 import type { SiteTranslations } from '../i18n/translations';
 
@@ -7,12 +7,22 @@ export type ActiveView = 'store' | 'track' | 'admin';
 interface HeaderProps {
   activeView: ActiveView;
   cartCount: number;
+  unreadNotifications: number;
   labels: SiteTranslations['nav'];
   onNavigate: (view: ActiveView, sectionId?: string) => void;
+  onOpenNotifications: () => void;
   onOpenCart: () => void;
 }
 
-export function Header({ activeView, cartCount, labels, onNavigate, onOpenCart }: HeaderProps) {
+export function Header({
+  activeView,
+  cartCount,
+  unreadNotifications,
+  labels,
+  onNavigate,
+  onOpenNotifications,
+  onOpenCart,
+}: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const go = (view: ActiveView, sectionId?: string) => {
@@ -70,12 +80,31 @@ export function Header({ activeView, cartCount, labels, onNavigate, onOpenCart }
           </button>
         </nav>
 
-        {/* Zone 3: Single primary action */}
+        {/* Zone 3: Order Notifications Bell + Shopping Bag */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={onOpenNotifications}
+            aria-label={
+              unreadNotifications > 0
+                ? `Order notifications (${unreadNotifications} new)`
+                : 'Order notifications'
+            }
+            title="Order Notifications"
+            className="relative inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-[#E4E0D8] bg-white text-[#4A1F24] transition-colors hover:border-[#4A1F24] hover:bg-[#F7EFE2]"
+          >
+            <Bell className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            {unreadNotifications > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#B91C1C] px-1 text-[10px] font-bold text-white tabular-nums shadow-sm ring-2 ring-[#FAF9F6]">
+                {unreadNotifications > 9 ? '9+' : unreadNotifications}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenCart}
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg bg-[#4A1F24] px-4 py-2 text-sm font-medium text-[#FAF9F6] whitespace-nowrap shrink-0 transition-colors hover:bg-[#361519]"
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg bg-[#4A1F24] px-3.5 py-2 text-sm font-medium text-[#FAF9F6] whitespace-nowrap shrink-0 transition-colors hover:bg-[#361519] sm:px-4"
             aria-label={`Open shopping bag with ${cartCount} items`}
           >
             <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />

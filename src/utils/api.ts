@@ -2,6 +2,7 @@ import type {
   AdminOrderRecord,
   CartItemInput,
   NoticeSpeed,
+  OrderNotificationSummary,
   OrderQuote,
   OrderStatus,
   PaymentMethod,
@@ -236,6 +237,19 @@ export async function updateOrderStatus(
   return readJson<AdminOrderRecord>(res);
 }
 
+export async function deleteAdminOrder(
+  token: string,
+  orderId: string
+): Promise<AdminOrdersResponse & { ok: boolean }> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return readJson<AdminOrdersResponse & { ok: boolean }>(res);
+}
+
 export async function fetchPaymentSettings(): Promise<PaymentSettings> {
   const res = await fetch('/api/payment-settings', { cache: 'no-store' });
   return readJson<PaymentSettings>(res);
@@ -264,6 +278,11 @@ export async function updatePaymentSettings(
 export async function fetchNotice(): Promise<SiteNotice> {
   const res = await fetch('/api/notice', { cache: 'no-store' });
   return readJson<SiteNotice>(res);
+}
+
+export async function fetchOrderNotifications(): Promise<{ notifications: OrderNotificationSummary[] }> {
+  const res = await fetch('/api/notifications/orders', { cache: 'no-store' });
+  return readJson<{ notifications: OrderNotificationSummary[] }>(res);
 }
 
 export async function updateAdminNotice(

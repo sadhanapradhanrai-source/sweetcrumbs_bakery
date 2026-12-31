@@ -78,6 +78,16 @@ export interface SiteTranslations {
     order: string;
     quote: string;
   }[];
+  location: {
+    kicker: string;
+    heading: string;
+    addressLabel: string;
+    hoursLabel: string;
+    hoursValue: string;
+    directionsBtn: string;
+    openMapBtn: string;
+    roadMapNote: string;
+  };
   footer: {
     tagline: string;
     rights: string;
@@ -180,6 +190,16 @@ export const TRANSLATIONS: Record<Language, SiteTranslations> = {
           'Used the tracking page to follow my pastry box from baking to doorstep delivery. The croissants stayed flaky and fresh.',
       },
     ],
+    location: {
+      kicker: 'Location & Road Map',
+      heading: 'Find Sweet Crumbs By Sadhana',
+      addressLabel: 'Bakery Address',
+      hoursLabel: 'Open Daily',
+      hoursValue: '8:00 AM – 9:00 PM',
+      directionsBtn: 'Directions by Road',
+      openMapBtn: 'Open Google Map',
+      roadMapNote: 'Interactive Google Road Map — zoom or drag to view connecting roads',
+    },
     footer: {
       tagline:
         'Fresh 100% pure veg cakes, pastries, artisan cookies, and crisp Indian namkeen delivered to your doorstep every day from 8:00 AM to 9:00 PM.',
@@ -342,6 +362,16 @@ export const TRANSLATIONS: Record<Language, SiteTranslations> = {
           'लाइव ऑर्डर ट्रैकिंग से बेकिंग से डिलीवरी तक सब कुछ देखा। क्रोइसैन और पेस्ट्री बिल्कुल ताज़ा मिलीं।',
       },
     ],
+    location: {
+      kicker: 'पता और रोड मैप',
+      heading: 'Sweet Crumbs By Sadhana का पता',
+      addressLabel: 'बेकरी का पूरा पता',
+      hoursLabel: 'प्रतिदिन खुला',
+      hoursValue: 'सुबह 8:00 – रात 9:00',
+      directionsBtn: 'सड़क मार्ग से रास्ता देखें',
+      openMapBtn: 'Google Map में खोलें',
+      roadMapNote: 'रोड के साथ Google Map — सड़कें देखने के लिए ज़ूम या ड्रैग करें',
+    },
     footer: {
       tagline:
         'ताज़ा 100% शुद्ध शाकाहारी केक, पेस्ट्री, कुकीज़ और कुरकुरा भारतीय नमकीन रोज़ सुबह 8:00 बजे से रात 9:00 बजे तक आपके घर पर।',
@@ -504,6 +534,16 @@ export const TRANSLATIONS: Record<Language, SiteTranslations> = {
           'লাইভ অৰ্ডাৰ ট্ৰেকিং পেজৰ জৰিয়তে বেকিঙৰ পৰা ডেলিভাৰীলৈ সকলো চাব পাৰিলোঁ। ক্ৰোৱাছাঁ আৰু পেষ্ট্ৰি একেবাৰে সতেজ আছিল।',
       },
     ],
+    location: {
+      kicker: 'ঠিকনা আৰু ৰোড মেপ',
+      heading: 'Sweet Crumbs By Sadhana ৰ ঠিকনা',
+      addressLabel: 'বেকাৰীৰ সম্পূৰ্ণ ঠিকনা',
+      hoursLabel: 'প্ৰতিদিনে খোলা',
+      hoursValue: 'পুৱা ৮:০০ – ৰাতি ৯:০০',
+      directionsBtn: 'পথ নিৰ্দেশনা (Road)',
+      openMapBtn: 'Google Map ত খোলক',
+      roadMapNote: 'পথসহ Google Map — ৰাস্তা চাবলৈ জুম বা ড্ৰেগ কৰক',
+    },
     footer: {
       tagline:
         'সতেজ ১০০% বিশুদ্ধ নিৰামিষ কেক, পেষ্ট্ৰি, কুকিজ আৰু কুৰকুৰীয়া ভাৰতীয় নমকীন প্ৰতিদিনে পুৱা ৮:০০ বজাৰ পৰা ৰাতি ৯:০০ বজালৈ আপোনাৰ দুৱাৰমুখত।',

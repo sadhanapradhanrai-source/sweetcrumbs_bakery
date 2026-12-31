@@ -1,10 +1,13 @@
 import {
   ArrowRight,
+  Clock,
   Download,
+  ExternalLink,
   Globe,
   Instagram,
+  MapPin,
+  Navigation,
   Phone,
-  Plus,
   Search,
   Share2,
   X,
@@ -16,6 +19,7 @@ import {
   FREE_DELIVERY_THRESHOLD,
   PRODUCTS,
   formatINR,
+  type OrderNotificationSummary,
   type Product,
   type ProductCategory,
   type PublicTrackedOrder,
@@ -27,22 +31,36 @@ import { CheckoutModal } from './components/CheckoutModal';
 import { Header, type ActiveView } from './components/Header';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { NoticeTicker } from './components/NoticeTicker';
+import { OrderNotificationsDrawer } from './components/OrderNotificationsDrawer';
 import { OrderTracking } from './components/OrderTracking';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { ShareModal } from './components/ShareModal';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { LANGUAGE_OPTIONS, TRANSLATIONS, type Language } from './i18n/translations';
-import { fetchNotice, fetchOrderQuote, fetchProducts } from './utils/api';
+import {
+  fetchNotice,
+  fetchOrderNotifications,
+  fetchOrderQuote,
+  fetchProducts,
+} from './utils/api';
 
 const CART_STORAGE_KEY = 'scs_cart_v1';
 const RECENT_ORDERS_KEY = 'scs_recent_orders_v1';
+const SEEN_NOTIF_KEY = 'scs_seen_order_ids_v1';
 const LANG_STORAGE_KEY = 'scs_lang_v1';
 const HERO_IMAGE_URL = '/src/assets/images/hero_bakery_spread_1798702255626.jpg';
 const INSTAGRAM_URL = 'https://www.youtube.com/@sadhanapradhanrai3099';
 const YOUTUBE_URL = 'https://www.youtube.com/@sadhanapradhanrai3099';
 const WHATSAPP_URL = 'https://wa.me/917099668420';
 const CALL_URL = 'tel:+917099668420';
+const SHOP_ADDRESS =
+  'H. No 16, Jyoti Bishnu Path, Gotanagar, Tetelia, Guwahati, Assam 781011';
+const FULL_BAKERY_ADDRESS = `Sweet Crumbs By Sadhana, ${SHOP_ADDRESS}`;
+const GOOGLE_MAPS_QUERY = encodeURIComponent(SHOP_ADDRESS);
+const GOOGLE_ROAD_MAP_EMBED_URL = `https://maps.google.com/maps?q=${GOOGLE_MAPS_QUERY}&t=m&z=16&output=embed`;
+const GOOGLE_DIRECTIONS_URL = `https://www.google.com/maps/dir/?api=1&destination=${GOOGLE_MAPS_QUERY}&travelmode=driving`;
+const GOOGLE_MAPS_OPEN_URL = `https://www.google.com/maps/search/?api=1&query=${GOOGLE_MAPS_QUERY}`;
 
 function readStoredLanguage(): Language {
   try {
@@ -90,6 +108,20 @@ export default function App() {
   const [cart, setCart] = useState<CartEntry[]>(() => readStoredCart());
   const [recentOrderIds, setRecentOrderIds] = useState<string[]>(() => readStoredRecentOrders());
   const [trackOrderId, setTrackOrderId] = useState('');
+
+  // Shared in-memory Admin Bearer token (never persisted to localStorage)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [orderNotifications, setOrderNotifications] = useState<OrderNotificationSummary[]>([]);
+  const [seenOrderIds, setSeenOrderIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(SEEN_NOTIF_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -166,6 +198,53 @@ export default function App() {
       if (intervalId !== undefined) window.clearInterval(intervalId);
     };
   }, [activeView]);
+
+  // Persist non-sensitive seen notification IDs so badge survives refresh
+  useEffect(() => {
+    try {
+      localStorage.setItem(SEEN_NOTIF_KEY, JSON.stringify(seenOrderIds.slice(0, 60)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [seenOrderIds]);
+
+  // Live poll order notifications every 10s so new orders light up the top bell icon
+  useEffect(() => {
+    let cancelled = false;
+    let firstLoad = true;
+    let knownIds = new Set<string>();
+
+    const pollNotifications = () => {
+      fetchOrderNotifications()
+        .then((res) => {
+          if (cancelled || !Array.isArray(res.notifications)) return;
+          const incoming = res.notifications;
+          if (!firstLoad) {
+            const brandNew = incoming.find((item) => !knownIds.has(item.orderId));
+            if (brandNew) {
+              showToast(`New order received: ${brandNew.orderId}`);
+            }
+          }
+          knownIds = new Set(incoming.map((item) => item.orderId));
+          firstLoad = false;
+          setOrderNotifications(incoming);
+        })
+        .catch(() => {
+          // keep current notifications silently
+        });
+    };
+
+    pollNotifications();
+    const intervalId = window.setInterval(pollNotifications, 10_000);
+    const onFocus = () => pollNotifications();
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
 
   // Automatically open guided install view when customer arrives via direct install link (?install=1)
   useEffect(() => {
@@ -422,6 +501,11 @@ export default function App() {
         if (Array.isArray(res.products)) setProducts(res.products);
       })
       .catch(() => {});
+    fetchOrderNotifications()
+      .then((res) => {
+        if (Array.isArray(res.notifications)) setOrderNotifications(res.notifications);
+      })
+      .catch(() => {});
   };
 
   const openTrackingFor = (orderId: string) => {
@@ -470,6 +554,17 @@ export default function App() {
   const featuredProducts = filteredProducts.filter((p) => p.featured);
   const pantryProducts = filteredProducts.filter((p) => !p.featured);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const seenSet = new Set(seenOrderIds);
+  const unreadNotifications = orderNotifications.filter((n) => !seenSet.has(n.orderId)).length;
+
+  const markOrderRead = (orderId: string) => {
+    setSeenOrderIds((prev) => (prev.includes(orderId) ? prev : [orderId, ...prev].slice(0, 60)));
+  };
+
+  const markAllNotificationsRead = () => {
+    const allIds = orderNotifications.map((n) => n.orderId);
+    setSeenOrderIds((prev) => Array.from(new Set([...allIds, ...prev])).slice(0, 60));
+  };
 
   return (
     <div id="top" className="flex min-h-screen flex-col bg-[#FAF9F6] text-[#1C1917]">
@@ -499,8 +594,10 @@ export default function App() {
       <Header
         activeView={activeView}
         cartCount={cartCount}
+        unreadNotifications={unreadNotifications}
         labels={t.nav}
         onNavigate={handleNavigate}
+        onOpenNotifications={() => setNotificationsOpen(true)}
         onOpenCart={() => setCartOpen(true)}
       />
 
@@ -577,9 +674,18 @@ export default function App() {
 
         {activeView === 'admin' && (
           <AdminPanel
+            token={adminToken}
+            onTokenChange={setAdminToken}
             products={products}
             onProductsChange={handleProductsChange}
             onNoticeChange={setNotice}
+            onOrdersUpdated={() => {
+              fetchOrderNotifications()
+                .then((res) => {
+                  if (Array.isArray(res.notifications)) setOrderNotifications(res.notifications);
+                })
+                .catch(() => {});
+            }}
             onOpenTrack={openTrackingFor}
           />
         )}
@@ -811,39 +917,21 @@ export default function App() {
                                 <span className="text-[15px] font-semibold text-[#1C1917] tabular-nums">
                                   {formatINR(baseVariant.price)}
                                 </span>
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={product.stockQuantity === 0}
-                                    onClick={() =>
-                                      addToCart({
-                                        product,
-                                        variantId: baseVariant.id,
-                                        quantity: 1,
-                                        isEggless: true,
-                                      })
-                                    }
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-lg border border-[#E4E0D8] bg-white px-3 text-xs font-medium text-[#1C1917] whitespace-nowrap hover:bg-[#F3F1EC] disabled:cursor-not-allowed disabled:opacity-45"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{t.menu.addBtn}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={product.stockQuantity === 0}
-                                    onClick={() =>
-                                      handleOrderNow({
-                                        product,
-                                        variantId: baseVariant.id,
-                                        quantity: 1,
-                                        isEggless: true,
-                                      })
-                                    }
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg bg-[#4A1F24] px-3.5 text-xs font-medium text-[#FAF9F6] whitespace-nowrap hover:bg-[#361519] disabled:cursor-not-allowed disabled:opacity-45"
-                                  >
-                                    {product.stockQuantity === 0 ? 'Out of Stock' : t.menu.orderNowBtn}
-                                  </button>
-                                </div>
+                                <button
+                                  type="button"
+                                  disabled={product.stockQuantity === 0}
+                                  onClick={() =>
+                                    handleOrderNow({
+                                      product,
+                                      variantId: baseVariant.id,
+                                      quantity: 1,
+                                      isEggless: true,
+                                    })
+                                  }
+                                  className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg bg-[#4A1F24] px-4 text-xs font-medium text-[#FAF9F6] whitespace-nowrap hover:bg-[#361519] disabled:cursor-not-allowed disabled:opacity-45"
+                                >
+                                  {product.stockQuantity === 0 ? 'Out of Stock' : t.menu.orderNowBtn}
+                                </button>
                               </div>
                             </div>
                           </article>
@@ -933,39 +1021,21 @@ export default function App() {
                                   </p>
                                   <p className="text-[11px] text-[#57534E]">{baseVariant.label}</p>
                                 </div>
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={product.stockQuantity === 0}
-                                    onClick={() =>
-                                      addToCart({
-                                        product,
-                                        variantId: baseVariant.id,
-                                        quantity: 1,
-                                        isEggless: true,
-                                      })
-                                    }
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-lg border border-[#1C1917] px-3 text-xs font-medium text-[#1C1917] whitespace-nowrap hover:bg-[#F3F1EC] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{t.menu.addBtn}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={product.stockQuantity === 0}
-                                    onClick={() =>
-                                      handleOrderNow({
-                                        product,
-                                        variantId: baseVariant.id,
-                                        quantity: 1,
-                                        isEggless: true,
-                                      })
-                                    }
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg bg-[#4A1F24] px-3.5 text-xs font-medium text-[#FAF9F6] whitespace-nowrap hover:bg-[#361519] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                                  >
-                                    {product.stockQuantity === 0 ? 'Out of Stock' : t.menu.orderNowBtn}
-                                  </button>
-                                </div>
+                                <button
+                                  type="button"
+                                  disabled={product.stockQuantity === 0}
+                                  onClick={() =>
+                                    handleOrderNow({
+                                      product,
+                                      variantId: baseVariant.id,
+                                      quantity: 1,
+                                      isEggless: true,
+                                    })
+                                  }
+                                  className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg bg-[#4A1F24] px-4 text-xs font-medium text-[#FAF9F6] whitespace-nowrap hover:bg-[#361519] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                                >
+                                  {product.stockQuantity === 0 ? 'Out of Stock' : t.menu.orderNowBtn}
+                                </button>
                               </div>
                             </article>
                           );
@@ -1022,6 +1092,97 @@ export default function App() {
                 </div>
               </div>
             </section>
+            {/* Section 3b: Location & Google Road Map */}
+            <section id="location" className="border-t border-[#E4E0D8] bg-[#FAF9F6] py-16 sm:py-20">
+              <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
+                  <div className="flex flex-col justify-between gap-6 lg:col-span-5">
+                    <div>
+                      <p className="text-[11px] font-medium tracking-[0.14em] text-[#4A1F24] uppercase">
+                        {t.location.kicker}
+                      </p>
+                      <h2 className="mt-2 font-display text-3xl font-medium tracking-tight text-[#1C1917] sm:text-4xl">
+                        {t.location.heading}
+                      </h2>
+
+                      <div className="mt-6 rounded-xl border border-[#E4E0D8] bg-white p-5">
+                        <div className="flex items-start gap-3">
+                          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#4A1F24]/10 text-[#4A1F24]">
+                            <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
+                          </span>
+                          <div>
+                            <p className="text-[11px] font-semibold tracking-[0.08em] text-[#57534E] uppercase">
+                              {t.location.addressLabel}
+                            </p>
+                            <p className="mt-1 font-display text-base font-semibold text-[#1C1917]">
+                              Sweet Crumbs By Sadhana
+                            </p>
+                            <address className="mt-1 not-italic text-sm leading-relaxed text-[#44403C]">
+                              H. No 16, Jyoti Bishnu Path,
+                              <br />
+                              Gotanagar, Tetelia,
+                              <br />
+                              Guwahati, Assam 781011
+                            </address>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex items-center gap-2.5 border-t border-[#E4E0D8] pt-4 text-xs text-[#57534E]">
+                          <Clock className="h-4 w-4 shrink-0 text-[#4A1F24]" aria-hidden="true" />
+                          <span>
+                            <strong className="font-medium text-[#1C1917]">
+                              {t.location.hoursLabel}:
+                            </strong>{' '}
+                            {t.location.hoursValue}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-3">
+                      <a
+                        href={GOOGLE_DIRECTIONS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#4A1F24] px-5 text-sm font-medium text-[#FAF9F6] whitespace-nowrap transition-colors hover:bg-[#361519] sm:flex-none"
+                      >
+                        <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{t.location.directionsBtn}</span>
+                      </a>
+                      <a
+                        href={GOOGLE_MAPS_OPEN_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-[#E4E0D8] bg-white px-5 text-sm font-medium text-[#1C1917] whitespace-nowrap transition-colors hover:border-[#4A1F24] hover:text-[#4A1F24]"
+                      >
+                        <ExternalLink className="h-4 w-4 shrink-0 text-[#4A1F24]" aria-hidden="true" />
+                        <span>{t.location.openMapBtn}</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col overflow-hidden rounded-xl border border-[#E4E0D8] bg-white shadow-sm lg:col-span-7">
+                    <div className="relative h-[320px] w-full bg-[#F2EFE9] sm:h-[380px] lg:h-full lg:min-h-[380px]">
+                      <iframe
+                        title={`Google Road Map — ${FULL_BAKERY_ADDRESS}`}
+                        src={GOOGLE_ROAD_MAP_EMBED_URL}
+                        className="h-full w-full border-0"
+                        loading="lazy"
+                        allowFullScreen
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-2.5 text-xs text-[#57534E]">
+                      <span className="flex items-center gap-1.5 font-medium text-[#1C1917]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#4A1F24]" aria-hidden="true" />
+                        <span>{FULL_BAKERY_ADDRESS}</span>
+                      </span>
+                      <span className="text-[11px] text-[#78716C]">{t.location.roadMapNote}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
           </>
         )}
       </main>
@@ -1037,6 +1198,10 @@ export default function App() {
               <p className="mt-2 max-w-sm text-xs leading-relaxed text-[#57534E]">
                 {t.footer.tagline}
               </p>
+              <address className="mt-3 flex max-w-md items-start gap-2 not-italic text-xs leading-relaxed text-[#1C1917]">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4A1F24]" aria-hidden="true" />
+                <span>{FULL_BAKERY_ADDRESS}</span>
+              </address>
             </div>
 
             <div className="flex flex-col gap-5 md:items-end">
@@ -1192,6 +1357,19 @@ export default function App() {
         isIOS={isIOS}
         isInstalled={isInstalled}
         onClose={() => setInstallGuideOpen(false)}
+      />
+
+      <OrderNotificationsDrawer
+        open={notificationsOpen}
+        notifications={orderNotifications}
+        seenOrderIds={seenOrderIds}
+        adminToken={adminToken}
+        onAdminTokenChange={setAdminToken}
+        onMarkAllRead={markAllNotificationsRead}
+        onMarkRead={markOrderRead}
+        onOpenAdmin={() => handleNavigate('admin')}
+        onOpenTrack={openTrackingFor}
+        onClose={() => setNotificationsOpen(false)}
       />
 
       {toast && (

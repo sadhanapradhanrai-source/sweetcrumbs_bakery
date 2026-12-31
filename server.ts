@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
@@ -15,6 +16,7 @@ import {
   type CartItemInput,
   type NoticeSpeed,
   type OrderItem,
+  type OrderNotificationSummary,
   type OrderQuote,
   type OrderStatus,
   type PaymentMethod,
@@ -1008,6 +1010,22 @@ async function startServer(): Promise<void> {
     res.status(201).json(toPublicOrder(newOrder));
   });
 
+  // Public non-PII order notifications feed for top bell icon (no phone, email, or address)
+  app.get('/api/notifications/orders', (_req, res) => {
+    const orders = loadOrders().slice(0, 20);
+    const notifications: OrderNotificationSummary[] = orders.map((order) => ({
+      orderId: order.orderId,
+      status: order.status,
+      createdAt: order.createdAt,
+      itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
+      total: order.total,
+      paymentMethod: order.payment.method,
+      paymentStatus: order.payment.status,
+      customerFirstName: order.customerFirstName,
+    }));
+    res.json({ notifications });
+  });
+
   // Public exact-ID order tracking (PII masked)
   app.get('/api/orders/track/:orderId', (req, res) => {
     const orderId = cleanText(req.params.orderId, 24).toUpperCase();
@@ -1307,6 +1325,32 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Protected admin order delete
+  app.delete('/api/admin/orders/:orderId', requireAdminAuth, (req, res) => {
+    const orderId = cleanText(req.params.orderId, 24).toUpperCase();
+    if (!ORDER_ID_REGEX.test(orderId)) {
+      res.status(400).json({ error: 'Invalid Order ID.' });
+      return;
+    }
+    const orders = loadOrders();
+    const nextOrders = orders.filter((o) => o.orderId !== orderId);
+    if (nextOrders.length === orders.length) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    saveOrders(nextOrders);
+    res.json({
+      ok: true,
+      orders: nextOrders,
+      summary: {
+        totalOrders: nextOrders.length,
+        totalRevenue: nextOrders.reduce((sum, o) => sum + o.total, 0),
+        activeOrders: nextOrders.filter((o) => o.status !== 'delivered').length,
+        deliveredOrders: nextOrders.filter((o) => o.status === 'delivered').length,
+      },
+    });
+  });
+
   // Protected admin order status progression
   app.patch('/api/admin/orders/:orderId/status', requireAdminAuth, (req, res) => {
     const orderId = cleanText(req.params.orderId, 24).toUpperCase();
@@ -1367,6 +1411,8 @@ async function startServer(): Promise<void> {
     res.json(order);
   });
 
+  const httpServer = http.createServer(app);
+
   if (IS_PROD) {
     const distDir = path.resolve(ROOT_DIR, 'dist');
     app.use(express.static(distDir));
@@ -1380,13 +1426,17 @@ async function startServer(): Promise<void> {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SWEET CRUMBS BY SADHANA server listening on port ${PORT}`);
   });
 }

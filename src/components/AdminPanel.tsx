@@ -2,6 +2,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FileDown,
   ImagePlus,
   Lock,
   LogOut,
@@ -21,6 +22,7 @@ import {
 } from '../../shared/catalog';
 import {
   claimAdminCredentials,
+  deleteAdminOrder,
   fetchAdminOrders,
   fetchAdminStatus,
   fetchPaymentSettings,
@@ -30,24 +32,29 @@ import {
   updatePaymentSettings,
 } from '../utils/api';
 import { formatDateTime, isValidUpiId } from '../utils/format';
+import { downloadAllOrdersPdf, downloadOrderPdf } from '../utils/orderPdf';
 import { AdminNoticeTab } from './AdminNoticeTab';
 import { AdminProductsTab } from './AdminProductsTab';
 
 interface AdminPanelProps {
+  token: string | null;
+  onTokenChange: (token: string | null) => void;
   products: Product[];
   onProductsChange: (products: Product[]) => void;
   onNoticeChange: (notice: SiteNotice) => void;
+  onOrdersUpdated?: () => void;
   onOpenTrack: (orderId: string) => void;
 }
 
 export function AdminPanel({
+  token,
+  onTokenChange: setToken,
   products,
   onProductsChange,
   onNoticeChange,
+  onOrdersUpdated,
   onOpenTrack,
 }: AdminPanelProps) {
-  // Admin Bearer token lives strictly in React memory (never persisted to localStorage)
-  const [token, setToken] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -68,6 +75,8 @@ export function AdminPanel({
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'payment' | 'notice'>('orders');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Payment Settings state (UPI ID + QR Code image)
@@ -105,7 +114,7 @@ export function AdminPanel({
     } finally {
       setLoadingOrders(false);
     }
-  }, []);
+  }, [setToken]);
 
   const loadPaymentSettings = useCallback(async () => {
     setPayLoading(true);
@@ -197,6 +206,25 @@ export function AdminPanel({
       setActionError(err instanceof Error ? err.message : 'Failed to update order status.');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!token) return;
+    setDeletingOrderId(orderId);
+    setActionError(null);
+    try {
+      const res = await deleteAdminOrder(token, orderId);
+      setOrders(res.orders);
+      setSummary(res.summary);
+      setConfirmDeleteOrderId(null);
+      onOrdersUpdated?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete order.';
+      if (/auth|session|expired/i.test(msg)) setToken(null);
+      setActionError(msg);
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -469,14 +497,25 @@ export function AdminPanel({
           </div>
 
           {activeTab === 'orders' && (
-            <button
-              type="button"
-              onClick={() => loadOrders(token)}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#E4E0D8] bg-white px-4 text-xs font-medium text-[#1C1917] hover:bg-[#F3F1EC]"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={orders.length === 0}
+                onClick={() => downloadAllOrdersPdf(orders)}
+                className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg bg-[#4A1F24] px-4 text-xs font-semibold text-[#FAF9F6] hover:bg-[#361519] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Download All PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => loadOrders(token)}
+                className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#E4E0D8] bg-white px-4 text-xs font-medium text-[#1C1917] hover:bg-[#F3F1EC]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -758,7 +797,7 @@ export function AdminPanel({
       )}
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-[#E4E0D8] bg-white">
-        <table className="w-full min-w-[760px] text-left text-sm">
+        <table className="w-full min-w-[900px] text-left text-sm">
           <thead>
             <tr className="border-b border-[#E4E0D8] bg-[#FAF9F6] text-xs font-semibold text-[#57534E]">
               <th className="px-5 py-3.5">Order</th>
@@ -767,17 +806,21 @@ export function AdminPanel({
               <th className="px-5 py-3.5">Payment</th>
               <th className="px-5 py-3.5 text-right">Total</th>
               <th className="px-5 py-3.5">Update Stage</th>
+              <th className="px-5 py-3.5 text-right">PDF / Delete</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E4E0D8]">
             {filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-sm text-[#57534E]">
+                <td colSpan={7} className="px-5 py-12 text-center text-sm text-[#57534E]">
                   No orders match your current filter.
                 </td>
               </tr>
             ) : (
-              filteredOrders.map((order) => (
+              filteredOrders.map((order) => {
+                const isConfirming = confirmDeleteOrderId === order.orderId;
+                const isDeleting = deletingOrderId === order.orderId;
+                return (
                 <tr key={order.orderId} className="align-top hover:bg-[#FAF9F6]/60">
                   <td className="px-5 py-4">
                     <button
@@ -832,8 +875,54 @@ export function AdminPanel({
                       ))}
                     </select>
                   </td>
+                  <td className="px-5 py-4">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {isConfirming ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleDeleteOrder(order.orderId)}
+                            className="min-h-[34px] cursor-pointer rounded-lg bg-[#9B1C1C] px-2.5 text-xs font-medium text-white hover:bg-[#7F1D1D] disabled:opacity-50"
+                          >
+                            {isDeleting ? 'Deleting…' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOrderId(null)}
+                            className="min-h-[34px] cursor-pointer rounded-lg border border-[#E4E0D8] px-2.5 text-xs font-medium text-[#57534E] hover:bg-[#F3F1EC]"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => downloadOrderPdf(order)}
+                            aria-label={`Download PDF for ${order.orderId}`}
+                            title="Download Order PDF"
+                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg border border-[#4A1F24]/30 bg-white px-2.5 text-xs font-medium text-[#4A1F24] hover:bg-[#4A1F24] hover:text-white"
+                          >
+                            <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOrderId(order.orderId)}
+                            aria-label={`Delete order ${order.orderId}`}
+                            title="Delete Order"
+                            className="inline-flex min-h-[34px] cursor-pointer items-center justify-center rounded-lg border border-[#E4E0D8] bg-white px-2.5 text-[#78716C] hover:border-[#9B1C1C]/40 hover:text-[#9B1C1C]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
