@@ -1,0 +1,6 @@
+{
+  "name": "SWEET CRUMBS BY SADHANA",
+  "description": "Online bakery storefront for fresh cakes, pastries, artisan cookies, and festive namkeen with home delivery, secure checkout, and live order tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
